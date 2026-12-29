@@ -1,0 +1,30 @@
+name: IPA iOS
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios.yml'
+      - '.github/workflows/ios.yml'
+      - 'Ikemen-GO-ios-memoria.zip'
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Descompactar o codigo
+        run: unzip -q Ikemen-GO-ios-memoria.zip
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Ferramentas
+        run: brew install --quiet pkg-config git nasm
+      - name: Compilar
+        working-directory: Ikemen-GO-nightly
+        run: bash ./build/build.sh iOS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ikemen-ipa
+          path: Ikemen-GO-nightly/bin/ikemen-go.ipa
+          if-no-files-found: error
