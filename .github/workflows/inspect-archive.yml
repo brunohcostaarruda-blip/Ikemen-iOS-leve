@@ -1,0 +1,33 @@
+name: Inspect iOS project archive
+
+on:
+  push:
+    paths:
+      - 'Ikemen-GO-ios-memoria.zip'
+      - '.github/workflows/inspect-archive.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== ZIP FILE ==="
+          ls -lh Ikemen-GO-ios-memoria.zip
+          echo "=== ARCHIVE CONTENTS (first 250 entries) ==="
+          unzip -Z1 Ikemen-GO-ios-memoria.zip | sed -n '1,250p'
+          echo "=== ROOT FILE TYPES ==="
+          unzip -Z1 Ikemen-GO-ios-memoria.zip | awk -F/ 'NF==1 {print}' | sed -n '1,100p'
+          echo "=== BUILD CONFIG FILES ==="
+          unzip -Z1 Ikemen-GO-ios-memoria.zip | grep -Ei '(^|/)(go\.mod|go\.sum|package\.json|Podfile|\.xcodeproj/|\.xcworkspace/|Makefile|README[^/]*)$' | sed -n '1,150p' || true
+          echo "=== ARCHIVE SIZE ==="
+          unzip -l Ikemen-GO-ios-memoria.zip | tail -n 2
