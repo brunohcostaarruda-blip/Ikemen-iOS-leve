@@ -1,0 +1,32 @@
+name: Inspect iOS memory and Files integration
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-ios-features.yml"
+      - "Ikemen-GO-ios-memoria.zip"
+  workflow_dispatch:
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and inspect iOS-specific source
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          unzip -q Ikemen-GO-ios-memoria.zip -d work
+          cd work/Ikemen-GO-nightly
+          echo "=== iOS source files ==="
+          find . -type f \( -iname '*ios*' -o -iname '*mem*' \) | sort
+          echo "=== mem_ios.go ==="
+          sed -n '1,260p' src/mem_ios.go
+          echo "=== util_ios.go ==="
+          sed -n '1,260p' src/util_ios.go
+          echo "=== sdl_ios.go ==="
+          sed -n '1,220p' src/sdl_ios.go
+          echo "=== References to Documents, Files, UIDocument, file sharing ==="
+          grep -RniE 'Documents|UIFileSharingEnabled|LSSupportsOpeningDocumentsInPlace|UIDocument|Files|document' build src --include='*.go' --include='*.plist' --include='*.xml' | head -n 260 || true
+          echo "=== iOS build script ==="
+          sed -n '1,280p' build/build.sh
+          echo "=== Info.plist ==="
+          cat build/Info.plist
