@@ -9,7 +9,7 @@ on:
 
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - name: Descompactar o codigo
