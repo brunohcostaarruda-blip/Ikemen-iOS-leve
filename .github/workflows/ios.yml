@@ -1,6 +1,10 @@
 name: IPA iOS
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'Ikemen-GO-ios-memoria.zip'
 
 jobs:
   ipa:
