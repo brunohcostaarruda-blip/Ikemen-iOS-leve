@@ -1,0 +1,33 @@
+name: Inspect iOS build configuration
+
+on:
+  push:
+    paths:
+      - '.github/workflows/inspect-ios-config.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and inspect build configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          unzip -q Ikemen-GO-ios-memoria.zip -d work
+          cd work/Ikemen-GO-nightly
+          echo "=== GO VERSION AND MODULE ==="
+          sed -n '1,180p' go.mod
+          echo "=== MAKEFILE ==="
+          sed -n '1,220p' Makefile
+          echo "=== BUILD SCRIPT ==="
+          sed -n '1,220p' build/build.sh
+          echo "=== iOS SOURCE FILES ==="
+          find . -type f | grep -Ei 'ios|darwin|xcode|\.plist$|\.entitlements$' | sort | sed -n '1,200p'
+          echo "=== iOS BUILD REFERENCES ==="
+          grep -RniE 'ios|gomobile|iossimulator|iphoneos|sdl_ios|mem_ios' --include='*.md' --include='*.sh' --include='Makefile' --include='*.yml' . | head -n 160 || true
