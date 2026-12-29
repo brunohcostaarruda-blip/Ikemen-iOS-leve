@@ -7,8 +7,53 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
-      - name: Descompactar o codigo
+      - name: Descompactar o motor
         run: unzip -q Ikemen-GO-ios-memoria.zip
+      - name: Baixar e ajustar o app iOS
+        run: |
+          git clone --depth=1 https://github.com/Jesuszilla/ikemen-ios.git
+          python3 - <<'PY'
+          p = 'ikemen-ios/I.K.E.M.E.N-Go/ViewController.m'
+          s = open(p, newline='').read().replace('\r\n', '\n')
+
+          def troca(antigo, novo):
+              global s
+              assert s.count(antigo) == 1, 'trecho nao encontrado: ' + antigo
+              s = s.replace(antigo, novo)
+
+          # 1. Primeira abertura: usa direto a pasta do Ikemen, sem perguntar
+          troca('''        [self prepareAssetsAndRun];
+              } else {
+                  // Reset the value now''', '''        [self prepareAssetsAndRun];
+              } else if (!shouldPickFolder && ![defaults dataForKey:AssetsFolderBookmarkKey]) {
+                  [self useFallbackAssetsFolder];
+                  [self prepareAssetsAndRun];
+              } else {
+                  // Reset the value now''')
+
+          # 2. Pasta padrao: Documents (a que aparece no Arquivos)
+          troca('''    NSURL *appSupport = [fm URLForDirectory:NSApplicationSupportDirectory''',
+                '''    NSURL *folderURL = [fm URLForDirectory:NSDocumentDirectory''')
+          troca('''                                   inDomain:NSUserDomainMask
+                                    appropriateForURL:nil
+                                               create:YES error:nil];
+              NSURL *folderURL = [appSupport URLByAppendingPathComponent:@"assets" isDirectory:YES];
+          ''', '''                                   inDomain:NSUserDomainMask
+                                    appropriateForURL:nil
+                                               create:YES error:nil];
+              // Traz os arquivos da pasta antiga (escondida), sem sobrescrever
+              NSURL *appSupport = [fm URLForDirectory:NSApplicationSupportDirectory
+                                             inDomain:NSUserDomainMask
+                                    appropriateForURL:nil
+                                               create:YES error:nil];
+              NSURL *oldURL = [appSupport URLByAppendingPathComponent:@"assets" isDirectory:YES];
+              for (NSString *name in [fm contentsOfDirectoryAtPath:oldURL.path error:nil]) {
+                  [fm moveItemAtURL:[oldURL URLByAppendingPathComponent:name]
+                              toURL:[folderURL URLByAppendingPathComponent:name] error:nil];
+              }
+          ''')
+          open(p, 'w', newline='').write(s)
+          PY
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'
@@ -17,7 +62,7 @@ jobs:
         run: brew install --quiet pkg-config git nasm
       - name: Compilar
         working-directory: Ikemen-GO-nightly
-        run: bash ./build/build.sh iOS
+        run: IOS_WRAPPER_DIR="$GITHUB_WORKSPACE/ikemen-ios" bash ./build/build.sh iOS
       - uses: actions/upload-artifact@v7
         with:
           name: ikemen-ipa
