@@ -1,0 +1,124 @@
+name: Build Ikemen GO iOS (nova versão)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch ou tag do Ikemen GO"
+        required: true
+        default: "master"
+  push:
+    paths:
+      - ".github/workflows/build-ios.yml"
+      - "build-ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Baixar o código do Ikemen GO
+        uses: actions/checkout@v4
+        with:
+          repository: ikemen-engine/Ikemen-GO
+          ref: ${{ inputs.ref || 'master' }}
+          fetch-depth: 0
+
+      - name: Configurar Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache: false
+
+      - name: Instalar ferramentas
+        run: brew install --quiet pkg-config git nasm
+
+      - name: Ajuste de memória para iOS
+        run: |
+          printf '%s\\n' \\
+            'package main' \\
+            '' \\
+            'import "runtime/debug"' \\
+            '' \\
+            'func init() {' \\
+            '    debug.SetGCPercent(50)' \\
+            '}' > src/memoria_ios.go
+
+      - name: Baixar wrapper iOS
+        uses: actions/checkout@v4
+        with:
+          repository: Jesuszilla/ikemen-ios
+          path: ios-wrapper
+
+      - name: Ajustar layout dos botões
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          p = 'ios-wrapper/I.K.E.M.E.N-Go/TouchOverlayView.xib'
+          tree = ET.parse(p)
+          pos = {
+              'X': (0, 116, 55),
+              'Y': (60, 116, 55),
+              'Z': (120, 116, 55),
+              'A': (0, 176, 55),
+              'B': (60, 176, 55),
+              'C': (120, 176, 55),
+              'W': (82, 36, 43),
+              'D': (132, 36, 43),
+          }
+
+          found = set()
+          for button in tree.iter('button'):
+              state = button.find('state')
+              name = state.get('title') if state is not None else None
+              if name not in pos:
+                  continue
+              x, y, size = pos[name]
+              rect = button.find('rect')
+              if rect is None:
+                  raise RuntimeError(f'Rect não encontrado para botão {name}')
+              rect.attrib.update(x=str(x), y=str(y), width=str(size), height=str(size))
+              for attr in button.iter('userDefinedRuntimeAttribute'):
+                  if attr.get('keyPath') == 'layer.cornerRadius' and len(attr):
+                      attr[0].set('value', str(size // 2))
+              found.add(name)
+
+          missing = set(pos) - found
+          if missing:
+              raise RuntimeError('Botões não encontrados: ' + ', '.join(sorted(missing)))
+
+          for view in tree.iter('view'):
+              if view.get('userLabel') == 'Right Analog Joystick View':
+                  rect = view.find('rect')
+                  if rect is not None:
+                      rect.set('x', '180')
+
+          tree.write(p, encoding='UTF-8', xml_declaration=True)
+          PY
+
+      - name: Compilar IPA
+        run: ./build/build.sh iOS
+        env:
+          IOS_WRAPPER_DIR: ${{ github.workspace }}/ios-wrapper
+
+      - name: Liberar arquivos do jogo no app Arquivos
+        run: |
+          mkdir ipa
+          cd ipa
+          unzip -q ../bin/ikemen-go.ipa
+          for plist in Payload/*.app/Info.plist; do
+            plutil -replace UIFileSharingEnabled -bool true "$plist"
+            plutil -replace LSSupportsOpeningDocumentsInPlace -bool true "$plist"
+          done
+          zip -qry ../ikemen-files.ipa Payload
+
+      - name: Enviar IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ikemen-ios-nova-versao
+          path: ikemen-files.ipa
+          if-no-files-found: error
