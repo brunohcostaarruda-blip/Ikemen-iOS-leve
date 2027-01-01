@@ -48,58 +48,34 @@ jobs:
           }
           EOF
 
+      - name: Baixar pacote enviado no repositório
+        uses: actions/checkout@v4
+        with:
+          repository: brunohcostaarruda-blip/Ikemen-iOS-leve
+          ref: main
+          path: projeto
+
       - name: Baixar wrapper iOS
         uses: actions/checkout@v4
         with:
           repository: Jesuszilla/ikemen-ios
           path: ios-wrapper
 
-      - name: Ajustar layout dos botões
+      - name: Extrair e integrar layout do ZIP
         run: |
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
-
-          p = 'ios-wrapper/I.K.E.M.E.N-Go/TouchOverlayView.xib'
-          tree = ET.parse(p)
-          pos = {
-              'X': (0, 116, 55),
-              'Y': (60, 116, 55),
-              'Z': (120, 116, 55),
-              'A': (0, 176, 55),
-              'B': (60, 176, 55),
-              'C': (120, 176, 55),
-              'W': (82, 36, 43),
-              'D': (132, 36, 43),
-          }
-
-          found = set()
-          for button in tree.iter('button'):
-              state = button.find('state')
-              name = state.get('title') if state is not None else None
-              if name not in pos:
-                  continue
-              x, y, size = pos[name]
-              rect = button.find('rect')
-              if rect is None:
-                  raise RuntimeError(f'Rect não encontrado para botão {name}')
-              rect.attrib.update(x=str(x), y=str(y), width=str(size), height=str(size))
-              for attr in button.iter('userDefinedRuntimeAttribute'):
-                  if attr.get('keyPath') == 'layer.cornerRadius' and len(attr):
-                      attr[0].set('value', str(size // 2))
-              found.add(name)
-
-          missing = set(pos) - found
-          if missing:
-              raise RuntimeError('Botões não encontrados: ' + ', '.join(sorted(missing)))
-
-          for view in tree.iter('view'):
-              if view.get('userLabel') == 'Right Analog Joystick View':
-                  rect = view.find('rect')
-                  if rect is not None:
-                      rect.set('x', '180')
-
-          tree.write(p, encoding='UTF-8', xml_declaration=True)
-          PY
+          set -euo pipefail
+          test -f projeto/ikemen-ios-arquivos.zip
+          mkdir -p pacote-ios
+          unzip -oq projeto/ikemen-ios-arquivos.zip -d pacote-ios
+          echo "Arquivos encontrados no ZIP:"
+          find pacote-ios -maxdepth 6 -type f -print
+          SOURCE="$(find pacote-ios -type f -name 'TouchOverlayView.xib' -print -quit)"
+          if [ -z "$SOURCE" ]; then
+            echo "::error::O ZIP não contém TouchOverlayView.xib. Compilação interrompida para não substituir o layout por um arquivo errado."
+            exit 1
+          fi
+          cp "$SOURCE" ios-wrapper/I.K.E.M.E.N-Go/TouchOverlayView.xib
+          echo "Layout do ZIP aplicado: $SOURCE"
 
       - name: Compilar IPA
         run: ./build/build.sh iOS
