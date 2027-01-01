@@ -38,14 +38,15 @@ jobs:
 
       - name: Ajuste de memória para iOS
         run: |
-          printf '%s\\n' \\
-            'package main' \\
-            '' \\
-            'import "runtime/debug"' \\
-            '' \\
-            'func init() {' \\
-            '    debug.SetGCPercent(50)' \\
-            '}' > src/memoria_ios.go
+          cat > src/memoria_ios.go <<'EOF'
+          package main
+
+          import "runtime/debug"
+
+          func init() {
+              debug.SetGCPercent(50)
+          }
+          EOF
 
       - name: Baixar wrapper iOS
         uses: actions/checkout@v4
