@@ -1,0 +1,77 @@
+name: Build Ikemen GO iOS
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch ou tag do Ikemen GO"
+        default: "master"
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ikemen-engine/Ikemen-GO
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+      - run: brew install pkg-config git nasm
+      - name: Ajuste de memoria (iOS)
+        run: |
+          printf '%s\n' \
+            'package main' \
+            '' \
+            'import "runtime/debug"' \
+            '' \
+            'func init() {' \
+            '	debug.SetGCPercent(50)' \
+            '}' > src/memoria_ios.go
+      - uses: actions/checkout@v4
+        with:
+          repository: Jesuszilla/ikemen-ios
+          path: ios-wrapper
+      - name: Layout dos botoes (igual ao do Android)
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          p='ios-wrapper/I.K.E.M.E.N-Go/TouchOverlayView.xib'
+          t=ET.parse(p)
+          pos={'X':(0,116,55),'Y':(60,116,55),'Z':(120,116,55),
+               'A':(0,176,55),'B':(60,176,55),'C':(120,176,55),
+               'W':(82,36,43),'D':(132,36,43)}
+          done=set()
+          for b in t.iter('button'):
+              s=b.find('state')
+              n=s.get('title') if s is not None else None
+              if n in pos:
+                  x,y,w=pos[n]
+                  b.find('rect').attrib.update(x=str(x),y=str(y),width=str(w),height=str(w))
+                  for a in b.iter('userDefinedRuntimeAttribute'):
+                      if a.get('keyPath')=='layer.cornerRadius':
+                          a[0].set('value',str(w//2))
+                  done.add(n)
+          for v in t.iter('view'):
+              if v.get('userLabel')=='Right Analog Joystick View':
+                  v.find('rect').set('x','180')
+          assert done==set(pos), 'botoes nao encontrados: %s'%(set(pos)-done)
+          t.write(p,encoding='UTF-8',xml_declaration=True)
+          PY
+      - run: ./build/build.sh iOS
+        env:
+          IOS_WRAPPER_DIR: ${{ github.workspace }}/ios-wrapper
+      - name: Liberar a pasta no app Arquivos
+        run: |
+          mkdir ipa && cd ipa
+          unzip -q ../bin/ikemen-go.ipa
+          for plist in Payload/*.app/Info.plist; do
+            plutil -replace UIFileSharingEnabled -bool true "$plist"
+            plutil -replace LSSupportsOpeningDocumentsInPlace -bool true "$plist"
+          done
+          zip -qry ../ikemen-files.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ikemen-ios
+          path: ikemen-files.ipa
