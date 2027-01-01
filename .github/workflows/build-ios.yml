@@ -48,34 +48,74 @@ jobs:
           }
           EOF
 
-      - name: Baixar pacote enviado no repositório
-        uses: actions/checkout@v4
-        with:
-          repository: brunohcostaarruda-blip/Ikemen-iOS-leve
-          ref: main
-          path: projeto
-
       - name: Baixar wrapper iOS
         uses: actions/checkout@v4
         with:
           repository: Jesuszilla/ikemen-ios
+          ref: main
           path: ios-wrapper
 
-      - name: Extrair e integrar layout do ZIP
+      - name: Modificar layout dos controles touch
         run: |
           set -euo pipefail
-          test -f projeto/ikemen-ios-arquivos.zip
-          mkdir -p pacote-ios
-          unzip -oq projeto/ikemen-ios-arquivos.zip -d pacote-ios
-          echo "Arquivos encontrados no ZIP:"
-          find pacote-ios -maxdepth 6 -type f -print
-          SOURCE="$(find pacote-ios -type f -name 'TouchOverlayView.xib' -print -quit)"
-          if [ -z "$SOURCE" ]; then
-            echo "::error::O ZIP não contém TouchOverlayView.xib. Compilação interrompida para não substituir o layout por um arquivo errado."
-            exit 1
-          fi
-          cp "$SOURCE" ios-wrapper/I.K.E.M.E.N-Go/TouchOverlayView.xib
-          echo "Layout do ZIP aplicado: $SOURCE"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = "ios-wrapper/I.K.E.M.E.N-Go/TouchOverlayView.xib"
+          tree = ET.parse(path)
+          root = tree.getroot()
+
+          # O VewlixButtonView tem 268x251 pontos. Mantemos o analógico
+          # direito na parte inferior direita e organizamos os oito botões
+          # em duas fileiras na parte superior, sem sobreposição.
+          positions = {
+              "A": (0, 10), "B": (60, 10), "C": (120, 10), "D": (180, 10),
+              "X": (0, 72), "Y": (60, 72), "Z": (120, 72), "W": (180, 72),
+          }
+          size = 54
+          found = set()
+
+          for button in root.iter("button"):
+              state = button.find("state")
+              title = state.get("title") if state is not None else None
+              if title in positions:
+                  x, y = positions[title]
+                  rect = button.find("rect")
+                  if rect is None:
+                      raise SystemExit(f"Botão {title} sem frame")
+                  rect.attrib.update(x=str(x), y=str(y),
+                                     width=str(size), height=str(size))
+                  for attr in button.iter("userDefinedRuntimeAttribute"):
+                      if attr.get("keyPath") == "layer.cornerRadius":
+                          value = attr.find("integer")
+                          if value is not None:
+                              value.set("value", str(size // 2))
+                  found.add(title)
+
+          expected = set(positions)
+          if found != expected:
+              raise SystemExit(f"Botões ausentes no XIB: {sorted(expected-found)}")
+
+          joystick = None
+          for view in root.iter("view"):
+              if view.get("userLabel") == "Right Analog Joystick View":
+                  joystick = view
+                  break
+          if joystick is None:
+              raise SystemExit("Analógico direito não encontrado")
+          rect = joystick.find("rect")
+          rect.attrib.update(x="165", y="157")
+
+          # Confere limites e ausência de interseção entre botões e analógico.
+          for title, (x, y) in positions.items():
+              if x + size > 268 or y + size > 157:
+                  raise SystemExit(f"Posição fora da área segura: {title}")
+
+          tree.write(path, encoding="UTF-8", xml_declaration=True)
+          print("Layout aplicado: A/B/C/D na fileira superior; X/Y/Z/W na inferior.")
+          print("Analógico direito abaixo e à direita, sem sobreposição.")
+          print("Start e Menu permanecem como controles separados.")
+          PY
 
       - name: Compilar IPA
         run: ./build/build.sh iOS
@@ -84,6 +124,7 @@ jobs:
 
       - name: Liberar arquivos do jogo no app Arquivos
         run: |
+          set -euo pipefail
           mkdir ipa
           cd ipa
           unzip -q ../bin/ikemen-go.ipa
